@@ -1,6 +1,6 @@
 import { scan } from "../detect/orchestrator.ts";
 import { layaStatus } from "../detect/laya.ts";
-import { getDb, insertScanResult, getScanResult } from "../store/db.ts";
+import { getDb, insertScanResult, getScanResult, contentPreview } from "../store/db.ts";
 import { initWarden } from "../init.ts";
 import { getSession, resetSession } from "../detect/session.ts";
 import { scanOutput, generateCanary, validateOutputScanRequest } from "../guard/output.ts";
@@ -186,6 +186,9 @@ export async function startApiServer(port: number) {
             riskScore: result.riskScore,
             findings: result.findings,
             trace: result.trace,
+            // Persisted so the feed still shows what was scanned after a reload —
+            // the websocket preview only reaches browsers that were already open.
+            contentPreview: contentPreview(body.content),
             createdAt: result.createdAt,
           });
 
@@ -220,7 +223,9 @@ export async function startApiServer(port: number) {
               decidedBy: decision.stage,
               savedMs: decision.savedMs,
               latencyMs: result.trace.find((t) => t.stage === "total")?.ms ?? 0,
-              preview: typeof body.content === "string" ? body.content.slice(0, 160) : "[binary]",
+              // Same shape the row keeps in the database, so a live row and the
+              // same row after a reload read identically.
+              preview: contentPreview(body.content) ?? (typeof body.content === "string" ? undefined : "[binary]"),
               at: result.createdAt,
             })
           );

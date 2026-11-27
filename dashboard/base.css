@@ -509,10 +509,22 @@ table.dataview .scroller { max-height: 300px; overflow: auto; }
   height: 6px; border-radius: 3px; background: var(--inset);
   margin-top: 6px; overflow: hidden;
 }
-.bar-fill { height: 100%; border-radius: 3px; background: var(--accent); }
-/* Emphasis form: the bar that carries the story keeps the hue, the rest recede. */
-.bars.has-emph .bar:not(.emph) .bar-fill { background: var(--axis); }
+/* One hue for every stage. Rules, the classifier and the judge read as the same
+   kind of thing as a memory match, so they carry the same blue — only length
+   separates them. The transition is what makes a refresh legible as progress:
+   the bar grows into its new width instead of cutting to it. */
+.bar-fill {
+  height: 100%; border-radius: 3px; background: var(--accent);
+  transition: width .5s cubic-bezier(.4, 0, .2, 1);
+}
+/* A stage that has settled nothing yet: still listed, so it can be watched. */
+.bar.zero .bar-label, .bar.zero .bar-val { color: var(--ink-3); }
+.bar.zero .bar-val { font-weight: 500; }
 .bar-note { margin-top: 4px; font-size: 11.5px; color: var(--ink-3); }
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-fill { transition: none; }
+}
 
 /* ---------------------------------------------------------------- hero figure */
 

@@ -211,20 +211,23 @@ export function isRange(v: string | null): v is RangeKey {
 /**
  * The last few scans, for the dashboard's feed on first paint.
  *
- * `scan_results` deliberately stores no content, so there is no preview to show for
- * a historical row — the feed falls back to the findings. Live rows arriving over
- * the websocket carry a preview because the request body is still in hand.
+ * Every scan stores a short `content_preview`, so a reloaded page shows the same
+ * Content column the websocket fills live. Rows written before that column
+ * existed — and rows written with `WARDEN_STORE_PREVIEW=0` — fall back to the
+ * review queue's full copy where one exists, and to the findings otherwise.
  */
 export function recentScans(limit = 40) {
   const rows = getDb()
     .query(
       `SELECT sr.id, sr.source, sr.action, sr.risk_score, sr.findings, sr.trace, sr.created_at,
-              rq.content AS content
+              sr.content_preview AS preview, rq.content AS content
          FROM scan_results sr
          LEFT JOIN review_queue rq ON rq.scan_id = sr.id
          ORDER BY sr.created_at DESC LIMIT ?`
     )
-    .all(Math.min(limit, 200)) as (Row & { id: string; content: string | null })[];
+    .all(Math.min(limit, 200)) as (Row & {
+      id: string; preview: string | null; content: string | null;
+    })[];
 
   return rows.map((r) => {
     const findings = parse<Finding[]>(r.findings, []);
@@ -239,7 +242,7 @@ export function recentScans(limit = 40) {
       decidedBy: d.stage,
       savedMs: d.savedMs,
       latencyMs: trace.find((t) => t.stage === "total")?.ms ?? 0,
-      preview: r.content ? r.content.slice(0, 160) : undefined,
+      preview: r.preview ?? (r.content ? r.content.replace(/\s+/g, " ").trim().slice(0, 200) : undefined),
       at: r.created_at,
     };
   });

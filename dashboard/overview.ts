@@ -153,43 +153,49 @@ function renderDecisions(a: Analytics) {
 
   // Scans that produced no finding are context, not a decision path — and at ~87%
   // of traffic they flatten every other bar to a hairline. They move to the footer
-  // so the bars compare the three stages that actually settled something.
-  const settled = a.decisions.filter((d) => d.stage !== "none");
+  // so the bars compare the stages that actually settled something.
   const clean = a.decisions.find((d) => d.stage === "none")?.n ?? 0;
-  const settledTotal = settled.reduce((t, d) => t + d.n, 0);
+  const count = new Map(a.decisions.map((d) => [d.stage, d.n]));
+  const settledTotal = a.decisions
+    .filter((d) => d.stage !== "none")
+    .reduce((t, d) => t + d.n, 0);
 
-  const rank = (stage: string) =>
-    stage === "similarity" ? 0 : stage === "rules" ? 1 : stage === "judge" ? 2 : 3;
+  // Every stage keeps a row whether or not it has settled anything yet, in
+  // pipeline order. A stage that appears and disappears between refreshes cannot
+  // be watched; a row that is always there fills as the scans hit it.
+  const STAGES: { stage: string; note?: string }[] = [
+    { stage: "similarity", note: "fast path — matched against memory, no judge call" },
+    { stage: "rules", note: "fast path — settled by a rule, no judge call" },
+    { stage: "classifier", note: "fast path — settled by the local classifier" },
+    { stage: "judge", note: "full reasoning call" },
+    { stage: "session", note: "settled by what the session had already seen" },
+  ];
+  // Anything the pipeline reports that is not in the list above still gets a row,
+  // rather than silently vanishing from a chart that claims to total 100%.
+  const extra = a.decisions
+    .filter((d) => d.stage !== "none" && !STAGES.some((s) => s.stage === d.stage))
+    .map((d) => ({ stage: d.stage, note: undefined }));
 
-  if (settledTotal) {
-    barList(
-      $("decisions"),
-      [...settled].sort((x, y) => rank(x.stage) - rank(y.stage) || y.n - x.n).map((d) => ({
-        label: stageLabel(d.stage),
-        value: d.n,
-        note: d.stage === "similarity"
-          ? "fast path — matched against memory, no judge call"
-          : d.stage === "rules"
-            ? "fast path — settled by a rule, no judge call"
-            : d.stage === "judge"
-              ? "full reasoning call"
-              : undefined,
-      })),
-      settledTotal
-    );
-  } else {
-    $("decisions").innerHTML = "";
+  barList(
+    $("decisions"),
+    [...STAGES, ...extra].map((s) => ({
+      label: stageLabel(s.stage),
+      value: count.get(s.stage) ?? 0,
+      note: s.note,
+    })),
+    settledTotal
+  );
+
+  let foot = $("decisions").querySelector<HTMLElement>(".decision-foot");
+  if (!foot) {
+    foot = document.createElement("div");
+    foot.className = "bar-note decision-foot";
+    foot.style.cssText = "margin-top:14px;padding-top:12px;border-top:1px solid var(--line-soft)";
+    $("decisions").appendChild(foot);
   }
-
-  const foot = document.createElement("div");
-  foot.className = "bar-note";
-  foot.style.cssText = settledTotal
-    ? "margin-top:14px;padding-top:12px;border-top:1px solid var(--line-soft)"
-    : "";
   foot.textContent = settledTotal
     ? `${num(clean)} of ${num(a.totals.scans)} scans produced no finding at all.`
-    : `All ${num(clean)} scans in this range were clean — nothing needed a decision.`;
-  $("decisions").appendChild(foot);
+    : `All ${num(clean)} scans in this range were clean — nothing needed a decision yet.`;
 }
 
 // ---------------------------------------------------------------- memory

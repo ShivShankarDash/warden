@@ -42,6 +42,7 @@ export function getDb(): Database {
       risk_score REAL NOT NULL,
       findings TEXT NOT NULL,
       trace TEXT NOT NULL,
+      content_preview TEXT,
       created_at INTEGER NOT NULL
     );
 
@@ -173,6 +174,9 @@ export function getDb(): Database {
   // Migrate existing DBs that predate the match_count / last_matched_at columns.
   try { _db.exec("ALTER TABLE memory ADD COLUMN match_count INTEGER NOT NULL DEFAULT 0"); } catch {}
   try { _db.exec("ALTER TABLE memory ADD COLUMN last_matched_at INTEGER"); } catch {}
+  // And those that predate the scan preview. Rows written before this stay NULL,
+  // so the dashboard falls back to the review-queue copy for them.
+  try { _db.exec("ALTER TABLE scan_results ADD COLUMN content_preview TEXT"); } catch {}
 
   return _db;
 }
@@ -186,12 +190,15 @@ export function insertScanResult(result: {
   riskScore: number;
   findings: unknown[];
   trace: unknown[];
+  /** First ~200 chars of the scanned content, for the dashboard's live feed. */
+  contentPreview?: string;
   createdAt: number;
 }) {
   const db = getDb();
   db.prepare(`
-    INSERT INTO scan_results (id, agent_id, session_id, source, action, risk_score, findings, trace, created_at)
-    VALUES ($id, $agentId, $sessionId, $source, $action, $riskScore, $findings, $trace, $createdAt)
+    INSERT INTO scan_results
+      (id, agent_id, session_id, source, action, risk_score, findings, trace, content_preview, created_at)
+    VALUES ($id, $agentId, $sessionId, $source, $action, $riskScore, $findings, $trace, $contentPreview, $createdAt)
   `).run({
     $id: result.id,
     $agentId: result.agentId,
@@ -201,8 +208,26 @@ export function insertScanResult(result: {
     $riskScore: result.riskScore,
     $findings: JSON.stringify(result.findings),
     $trace: JSON.stringify(result.trace),
+    $contentPreview: result.contentPreview ?? null,
     $createdAt: result.createdAt,
   });
+}
+
+/**
+ * The one-line preview the dashboard's Content column shows.
+ *
+ * Deliberately short and whitespace-collapsed: enough to recognise what was
+ * scanned, not a second copy of the payload. `WARDEN_STORE_PREVIEW=0` turns it
+ * off for deployments that must keep scanned content out of the database — the
+ * column then stays NULL and the feed falls back to the attack types.
+ */
+export const PREVIEW_CHARS = 200;
+
+export function contentPreview(content: unknown): string | undefined {
+  if (process.env.WARDEN_STORE_PREVIEW === "0") return undefined;
+  if (typeof content !== "string") return content == null ? undefined : "[binary]";
+  const flat = content.replace(/\s+/g, " ").trim();
+  return flat ? flat.slice(0, PREVIEW_CHARS) : undefined;
 }
 
 /** Look up a stored scan result by primary key. Returns null for unknown IDs. */

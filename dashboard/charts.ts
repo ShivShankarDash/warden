@@ -350,13 +350,23 @@ export interface BarItem {
   label: string;
   value: number;
   note?: string;
-  /** Marks the one bar that carries the story; the rest stay recessive. */
-  emphasis?: boolean;
 }
 
-/** Nominal categories, so one hue for every bar — length already encodes size. */
+/**
+ * A bar that has counted something is never a hairline. Below this the fill reads
+ * as an empty track — the stage looks switched off rather than quiet — which is
+ * exactly what happens to rules and the classifier when memory carries the traffic.
+ */
+const MIN_FILL_PCT = 4;
+
+/**
+ * Nominal categories, so one hue for every bar — length already encodes size.
+ *
+ * Rows are matched by label and updated in place rather than rebuilt, so a bar
+ * grows into its new width instead of jumping: with the page refreshing every few
+ * seconds that animation is the progress, visible as the scans land.
+ */
 export function barList(host: HTMLElement, items: BarItem[], totalOverride?: number) {
-  host.innerHTML = "";
   if (!items.length) {
     host.innerHTML = `<div class="empty">Nothing recorded in this range.</div>`;
     return;
@@ -364,22 +374,40 @@ export function barList(host: HTMLElement, items: BarItem[], totalOverride?: num
   const total = totalOverride ?? items.reduce((a, b) => a + b.value, 0);
   const max = Math.max(1, ...items.map((i) => i.value));
 
-  const list = document.createElement("div");
-  // When one bar carries the story the others recede to gray; with no emphasis
-  // every bar keeps the single hue, since length already encodes the size.
-  list.className = items.some((i) => i.emphasis) ? "bars has-emph" : "bars";
-  for (const it of items) {
-    const pct = total ? (it.value / total) * 100 : 0;
-    const row = document.createElement("div");
-    row.className = `bar${it.emphasis ? " emph" : ""}`;
-    row.innerHTML = `
-      <div class="bar-top">
-        <span class="bar-label">${esc(it.label)}</span>
-        <span class="bar-val num">${num(it.value)}<em>${pct.toFixed(0)}%</em></span>
-      </div>
-      <div class="bar-track"><div class="bar-fill" style="width:${(it.value / max) * 100}%"></div></div>
-      ${it.note ? `<div class="bar-note">${esc(it.note)}</div>` : ""}`;
-    list.appendChild(row);
+  const labels = items.map((i) => i.label).join("\u0000");
+  let list = host.querySelector<HTMLElement>(".bars");
+  // Any change to the set of rows, or their order, needs a fresh list — matching
+  // row N to row N of a different list would animate one stage into another.
+  if (!list || list.dataset.labels !== labels) {
+    host.innerHTML = "";
+    list = document.createElement("div");
+    list.className = "bars";
+    list.dataset.labels = labels;
+    for (const it of items) {
+      const row = document.createElement("div");
+      row.className = "bar";
+      row.innerHTML = `
+        <div class="bar-top">
+          <span class="bar-label">${esc(it.label)}</span>
+          <span class="bar-val num"><span class="n"></span><em></em></span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:0%"></div></div>
+        ${it.note ? `<div class="bar-note">${esc(it.note)}</div>` : ""}`;
+      list.appendChild(row);
+    }
+    host.appendChild(list);
   }
-  host.appendChild(list);
+
+  const rows = list.querySelectorAll<HTMLElement>(".bar");
+  items.forEach((it, i) => {
+    const row = rows[i];
+    if (!row) return;
+    const pct = total ? (it.value / total) * 100 : 0;
+    const fillRaw = (it.value / max) * 100;
+    const fill = it.value > 0 ? Math.max(MIN_FILL_PCT, fillRaw) : 0;
+    row.classList.toggle("zero", it.value === 0);
+    row.querySelector(".bar-val .n")!.textContent = num(it.value);
+    row.querySelector(".bar-val em")!.textContent = `${pct.toFixed(0)}%`;
+    (row.querySelector(".bar-fill") as HTMLElement).style.width = `${fill}%`;
+  });
 }
